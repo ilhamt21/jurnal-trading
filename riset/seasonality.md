@@ -70,3 +70,60 @@ Risiko 1% per trade → ±+2,2%/tahun. Risiko 3% per trade (satu posisi sekali w
 - Emas Januari belum teruji 2024–2026 (data Dukascopy berhenti Mar 2023) → perlu ekspor XAUUSD dari broker.
 - Tiga dari enam setup adalah S&P/Nikkei bulan yang sama-sama "akhir tahun" → korelasinya tinggi, bukan 6 taruhan independen.
 - Pola musiman bisa hilang setelah dikenal luas. Ini risiko nyata, bukan teori.
+
+---
+
+# Bagian 3: uji lintas 10 index saham dunia (Des 2026)
+
+Data: Oanda M1 → harian (SPX500, NAS100, US2000, UK100/FTSE, FR40/CAC, NL25/AEX, AU200/ASX, JP225) 2005–Mei 2020; Histdata (GER30/DAX, ESTX50/Eurostoxx) 2010–2018. Sumber: repo GitHub `FutureSharks/financial-data`.
+
+## Uji out-of-sample terkuat: hipotesis yang sama di 10 pasar
+
+Hasil bagian 2 (S&P November +0,43R, Desember +0,33R, September SELL +0,37R) **tidak bertahan** saat diterapkan ke 10 index, SL 3%, keluar akhir bulan:
+
+| Setup | Gabungan 10 index | Index positif |
+|---|---|---|
+| November BUY | **−0,08R** | 5/10 |
+| Desember BUY | +0,03R | 6/10 |
+| September SELL | **−0,09R** | 3/10 |
+| Januari BUY | ±0R | 6/10 |
+| Mei SELL | +0,11R | 7/10 |
+| **April BUY** | **+0,22R** | 7/10 |
+
+Portofolio Nov+Des+Apr+Sep di 10 index: +0,02R, 544 trade, 8 dari 16 tahun positif, DD −86R. **Hampir nol.**
+
+Artinya hasil bagus di S&P/Nikkei pada bagian 2 sebagian besar keberuntungan pasar tertentu, bukan efek musiman yang nyata. Menerapkan hipotesis ke pasar baru adalah uji paling keras, dan sebagian besar gagal.
+
+**Penyebab tambahan: SL 3% terlalu sempit** untuk posisi sebulan di index (gerak harian 1–1,5%). November BUY: SL 3% → −0,08R; SL 8% → +0,02R; tanpa SL → +0,22R. SL memotong posisi yang akhirnya untung.
+
+## Yang BERTAHAN: efek "best six months" (Nov–Apr) sebagai satu posisi 6 bulan
+
+Ini bentuk asli efeknya di literatur, bukan per bulan.
+
+| Index | Nov–Apr | Mei–Okt | Selisih |
+|---|---|---|---|
+| DAX | +8,4% | +0,5% | +7,9% |
+| Nikkei | +6,1% | −0,2% | +6,3% |
+| AEX | +4,1% | −1,7% | +5,8% |
+| Russell 2000 | +6,0% | +0,7% | +5,3% |
+| S&P 500 | +5,4% | +1,8% | +3,6% |
+| CAC | +2,9% | −0,7% | +3,6% |
+| ASX | +2,8% | +0,6% | +2,2% |
+| FTSE | +2,0% | −0,1% | +2,1% |
+| Eurostoxx | +2,8% | +0,9% | +1,9% |
+| Nasdaq | +7,7% | +6,0% | +1,6% |
+
+**Nov–Apr lebih tinggi dari Mei–Okt di 10 dari 10 index.** Rata-rata +4,8% vs +0,8%.
+
+Dengan SL 8% (lebar, sesuai horizon 6 bulan): **+0,38R per posisi, WR 59%, 10 dari 10 index positif, 8–9 posisi/tahun, DD −19R.**
+SL 5% → +0,23R (6/10 positif); SL 10% → +0,30R. SL 8% optimal tapi angka ini dipilih dari data, jadi anggap kisaran +0,25 s/d +0,38R.
+
+Musim rugi: 2007/08 (krisis), 2015/16, 2018/19 (semua −1R penuh). Musim terbaik 2012 (+1,94R rata-rata).
+
+## Turn of month (akhir bulan) — frekuensi tinggi
+Beli 3 hari sebelum tutup bulan, tahan 5 hari, SL 2%: **+0,059R per trade**, 1.630 trade, 109 trade/tahun, 9 dari 10 index positif, DD −40R.
+Positif tapi terlalu kecil untuk menutup biaya nyata. Dan melemah: 2005–2013 positif, 2014–2020 mayoritas negatif.
+
+## Kesimpulan bagian 3
+Satu-satunya efek musiman yang bertahan di 10 pasar: **beli index saham awal November, tahan sampai akhir April, SL 8%**. +0,25 s/d +0,38R, 8–9 posisi/tahun (satu per index).
+Pola musiman per bulan (November, Desember, September) **tidak terbukti** di luar S&P. Bagian 2 dikoreksi.
