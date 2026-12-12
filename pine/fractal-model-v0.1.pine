@@ -159,8 +159,10 @@ if not na(pl)
 // 4H FVG dari data 4H yang sudah close
 bool fvgUp   = h4l > h4h[2]
 bool fvgDown = h4h < h4l[2]
-float fvgUpTop = h4l, fvgUpBot = h4h[2]
-float fvgDnTop = h4l[2], fvgDnBot = h4h
+float fvgUpTop = h4l
+float fvgUpBot = h4h[2]
+float fvgDnTop = h4l[2]
+float fvgDnBot = h4h
 
 // Key level: swing yang belum tersentuh, atau 4H FVG
 f_atKeyLevel(int dir) =>
@@ -200,7 +202,7 @@ if h4New and inClosureWindow and h4ClosureType == 0 and dailyBias != 0
         c2Extreme := dailyBias == 1 ? h4l : h4h
     else if sweep and not backIn
         // sweep gagal close balik -> cek C3 di candle berikutnya
-        bool c3 := dailyBias == 1 ? (h4c > h4o[1]) : (h4c < h4o[1])
+        bool c3 = dailyBias == 1 ? (h4c > h4o[1]) : (h4c < h4o[1])
         if c3 and f_atKeyLevel(dailyBias)
             h4ClosureType := 3
             h4Dir := dailyBias
@@ -261,7 +263,9 @@ float stopPrice = switch stopMode
 bool canEnter = icConfirm and not dayAbandoned and strategy.position_size == 0
      and not na(stopPrice) and h4Dir != 0
 
-float entryPrice = entryMode == "Close candle konfirmasi (checklist resmi)" ? close : open[0]
+// Catatan: dengan process_orders_on_close, order baru terisi di open candle berikutnya.
+// Mode "open candle berikutnya" karena itu diwakili oleh perilaku default engine.
+float entryPrice = close
 
 if canEnter
     float dist = math.abs(entryPrice - stopPrice)
