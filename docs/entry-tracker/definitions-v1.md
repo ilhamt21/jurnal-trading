@@ -136,3 +136,97 @@ paralel atau ditunda.
 
 Yang tersisa dan hanya bisa dari video/chart: #5, #9, #11, #12 — semuanya khas
 Entry Tracker, bukan bagian dari model generik.
+
+---
+
+## 4. T-Spot `[KODE]`
+
+Dari `MakeTSpot()` (`AlphaCore`, baris 984). T-Spot adalah **zona entry**, dibangun dari
+irisan dua zona:
+
+```
+EQ zone    = HTF open  ↔  EQ          (EQ harus di sisi yang benar dari open)
+CISD zone  = CISD open ↔  CISD 50%    (50% = mid dari body rangkaian)
+```
+
+**Aturan penggabungan:**
+
+| Kondisi | Hasil T-Spot |
+|---|---|
+| Dua zona **beririsan** | dari **HTF open** sampai **tepi terjauh irisan** |
+| **Tidak** beririsan | = **EQ zone** saja |
+
+**Batasan arah:** T-Spot bullish selalu **di/bawah HTF open**; bearish **di/atas**.
+Kalau EQ ada di sisi yang salah dari open → zona tidak valid (`na`).
+
+**Siklus state** (dari `TSpotTrackOne()`):
+
+```
+ACTIVE (0)  →  TOUCHED (1)  →  CONFIRMED
+```
+
+- **TOUCHED** — harga masuk sampai **titik tengah zona**, bukan sekadar menyentuh tepi:
+  `low <= zmid` (bullish) atau `high >= zmid` (bearish). Detail penting.
+- **CONFIRMED** — muncul **IC-CISD baru setelah** sentuhan itu
+
+Jadi urutan lengkapnya: zona terbentuk → harga masuk ke tengahnya → IC-CISD baru →
+entry. Ini menjelaskan kenapa IC-CISD di deskripsi Entry Tracker "armed lalu confirm".
+
+---
+
+## 5. PSP — Precision Swing Point `[KODE]`
+
+Dari input settings (`crt`, baris 521–526):
+
+> "compare the active HTF candle's direction across correlated assets"
+
+Dua mode:
+
+| Mode | Aturan |
+|---|---|
+| **Polarity Change** | tandai **setiap** divergensi arah candle (default script sumber) |
+| **PSP** | divergensi **harus bersamaan dengan pivot terkonfirmasi** |
+
+**Precise Mode** (opsional): hanya terima pivot di chart yang sedang dibuka.
+Kalau OFF, pivot di salah satu aset korelasi juga diterima.
+
+---
+
+## 6. SMT `[KODE]`
+
+Dari input (`crt`, baris 511):
+
+> "Use a positively correlated symbol with matching feed/trading hours.
+> Missing timestamp-matched samples suppress SMT. Separate from PSP direction divergence."
+
+Tiga hal penting:
+
+1. Pakai simbol **berkorelasi positif**, dengan **jam dagang dan feed yang cocok**
+2. Sampel yang **tidak match timestamp-nya → SMT ditekan** (tidak dihitung). Ini
+   pengaman terhadap data bolong.
+3. **SMT ≠ PSP.** Dua mekanisme terpisah, walau sama-sama pakai aset korelasi.
+
+Catatan: deskripsi Entry Tracker menyebut SMT **dan** PSP sebagai dua hal berbeda juga —
+konsisten dengan ini.
+
+---
+
+## Status lubang setelah ekstraksi lanjutan
+
+| # | Lubang | Status |
+|---|---|---|
+| 1 | CISD 15m | ✅ Tertutup |
+| 2 | IC-CISD | ✅ Tertutup |
+| 3 | Protected swing | ✅ Tertutup |
+| 6 | T-Spot | ✅ **Tertutup** |
+| 7 | PSP | ✅ **Tertutup** |
+| 8 | SMT presisi | ✅ **Tertutup** (prinsipnya; parameter korelasi masih perlu dicek) |
+| 10 | candle equilibrium | ✅ **Tertutup** — EQ dipakai sebagai batas zona T-Spot |
+| 4 | Definisi swing (lookback) | 🔶 Ada di kode, belum diekstrak |
+| 5 | "dalam 10%" weekly draw | ❌ Khas Entry Tracker |
+| 9 | "dekat" draw | ❌ Khas Entry Tracker |
+| 11 | Setting yang dia pakai | ❌ Butuh screenshot |
+| 12 | Sinyal mana yang dia skip | ❌ Butuh video |
+
+**7 dari 12 lubang tertutup, semuanya dari kode.** Empat sisanya khas Entry Tracker
+dan tidak ada di model generik — itu memang porsi video.
