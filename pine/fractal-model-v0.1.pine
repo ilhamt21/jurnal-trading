@@ -1,0 +1,318 @@
+//@version=6
+// =============================================================================
+// Fractal Model — Weekly Draw to Entry
+// Implementasi ulang SOP Fractal Charts untuk keperluan BACKTEST.
+//
+// Sumber aturan : docs/entry-tracker/sop-v1.md (checklist resmi penulisnya)
+// Referensi kode: docs/entry-tracker/definitions-v1.md
+//
+// ⚠️ STATUS: v0.1 — DRAFT, BELUM PERNAH DIKOMPILASI ATAU DIUJI.
+//    Ditulis tanpa akses ke TradingView. Harap dikompilasi dulu di Pine Editor;
+//    kemungkinan besar masih ada error sintaks yang perlu dibereskan.
+//
+// ⚠️ INI BUKAN SINYAL TRADING. Tujuannya satu: mengukur apakah SOP yang sudah
+//    didokumentasikan itu menghasilkan ekspektasi positif. Jangan dipakai live.
+//
+// TIGA PERTENTANGAN ANTAR SUMBER dibuat sebagai INPUT, bukan diputuskan sepihak.
+// Jalankan backtest untuk tiap kombinasi, lalu bandingkan dengan indikator asli
+// Fractal_Charts di chart yang sama untuk menentukan mana yang setia.
+// =============================================================================
+
+strategy("Fractal Model — Weekly Draw to Entry [v0.1]",
+     overlay            = true,
+     initial_capital    = 10000,
+     default_qty_type   = strategy.percent_of_equity,
+     default_qty_value  = 100,
+     commission_type    = strategy.commission.percent,
+     commission_value   = 0.002,
+     slippage           = 2,
+     calc_on_every_tick = false,
+     process_orders_on_close = true,
+     max_bars_back      = 1000)
+
+// ============================ PERTENTANGAN =================================
+grpX = "⚠️ Pertentangan antar sumber"
+
+// #1 — level CISD: checklist resmi vs kode open-source. Dampak: level entry & stop.
+cisdAnchor = input.string("Candle terakhir dari run (checklist resmi)", "Jangkar level CISD",
+     options = ["Candle terakhir dari run (checklist resmi)", "Candle pertama dari run (kode crt)"],
+     group = grpX,
+     tooltip = "Checklist: 'mark the open of the last candle of that run'.\nKode crt: open candle paling awal dalam run berurutan.\nDua-duanya menghasilkan level berbeda.")
+
+// #2 — harga entry: checklist vs deskripsi indikator. Beda satu candle.
+entryMode = input.string("Close candle konfirmasi (checklist resmi)", "Harga entry",
+     options = ["Close candle konfirmasi (checklist resmi)", "Open candle berikutnya (deskripsi indikator)"],
+     group = grpX)
+
+// #3 — letak stop. Checklist resmi TIDAK menentukannya (input manual di kalkulatornya).
+stopMode = input.string("Protected swing", "Letak stop loss",
+     options = ["Protected swing", "C2 extreme", "Level CISD"],
+     group = grpX,
+     tooltip = "Deskripsi indikator: protected swing.\nPanduan AlphaCore: 'strictly at the C2 extreme'.\nChecklist resmi: tidak ditentukan — diketik manual.")
+
+// ============================== PARAMETER ==================================
+grpM = "Model"
+isFutures   = input.bool(false, "Instrumen futures",  group = grpM,
+     tooltip = "OFF = CFD/forex: 4H candle mulai 17, 21, 01, 05 NY; batas abandon 09:00.\nON = futures: 18, 22, 02, 06 NY; batas abandon 10:00.")
+rTarget     = input.float(2.0, "Target R", minval = 0.5, step = 0.5, group = grpM)
+swingLen    = input.int(5, "Lookback swing (pivot)", minval = 2, maxval = 20, group = grpM,
+     tooltip = "Tidak disebutkan di sumber mana pun. Perlu dikalibrasi ke indikator asli.")
+useFvgLevel = input.bool(true, "Terima 4H FVG sebagai key level", group = grpM)
+maxCisdScan = input.int(50, "Maksimum bar penelusuran CISD", minval = 10, maxval = 300, group = grpM)
+
+grpD = "Debug"
+showLevels = input.bool(true, "Gambar level", group = grpD)
+showTable  = input.bool(true, "Tampilkan tabel status", group = grpD)
+
+// ======================= JAM SESI (New York) ===============================
+NY = "America/New_York"
+dayStartHour = isFutures ? 18 : 17
+abandonHour  = isFutures ? 10 :  9
+
+int nyHour = hour(time, NY)
+// Berapa jam sejak pembukaan hari dagang
+int hoursSinceOpen = (nyHour - dayStartHour + 24) % 24
+// Indeks 4H candle dalam hari dagang: 0,1,2,3 = empat pertama
+int h4Index = int(hoursSinceOpen / 4)
+bool inClosureWindow = h4Index <= 3
+// Batas abandon, dinyatakan dalam jam-sejak-buka
+int abandonAfter = (abandonHour - dayStartHour + 24) % 24
+bool pastAbandon = hoursSinceOpen >= abandonAfter
+
+bool newTradingDay = ta.change(math.floor((time - timestamp(NY, 1970, 1, 1, dayStartHour, 0)) / 86400000)) != 0
+
+// ===================== DATA HTF (anti-repaint) =============================
+// Semua memakai [1] + lookahead_off: hanya data yang SUDAH close yang dipakai.
+pwh = request.security(syminfo.tickerid, "W", high[1],  lookahead = barmerge.lookahead_off)
+pwl = request.security(syminfo.tickerid, "W", low[1],   lookahead = barmerge.lookahead_off)
+wkOpen = request.security(syminfo.tickerid, "W", open,  lookahead = barmerge.lookahead_off)
+
+pdh = request.security(syminfo.tickerid, "D", high[1],  lookahead = barmerge.lookahead_off)
+pdl = request.security(syminfo.tickerid, "D", low[1],   lookahead = barmerge.lookahead_off)
+dClose = request.security(syminfo.tickerid, "D", close[1], lookahead = barmerge.lookahead_off)
+dHigh  = request.security(syminfo.tickerid, "D", high[1],  lookahead = barmerge.lookahead_off)
+dLow   = request.security(syminfo.tickerid, "D", low[1],   lookahead = barmerge.lookahead_off)
+
+h4o = request.security(syminfo.tickerid, "240", open[1],  lookahead = barmerge.lookahead_off)
+h4h = request.security(syminfo.tickerid, "240", high[1],  lookahead = barmerge.lookahead_off)
+h4l = request.security(syminfo.tickerid, "240", low[1],   lookahead = barmerge.lookahead_off)
+h4c = request.security(syminfo.tickerid, "240", close[1], lookahead = barmerge.lookahead_off)
+
+// ================== LANGKAH 1 — WEEKLY DRAW ================================
+// Open minggu dibandingkan dengan range minggu lalu.
+// Dekat PWH -> draw bullish. Dekat PWL -> draw bearish. Tengah -> tidak ada draw.
+// Ambang 10% diambil dari deskripsi indikator; checklist hanya bilang "close to".
+float wkRange = pwh - pwl
+float wkPos   = wkRange > 0 ? (wkOpen - pwl) / wkRange : na   // 0 = di PWL, 1 = di PWH
+
+int weeklyDraw = 0                                   // 1 = bullish (target PWH), -1 = bearish (PWL)
+if not na(wkPos)
+    weeklyDraw := wkPos >= 0.60 ?  1 : wkPos <= 0.40 ? -1 : 0
+
+float drawPrice = weeklyDraw == 1 ? pwh : weeklyDraw == -1 ? pwl : na
+// Draw sudah tersentuh minggu ini?
+var bool drawTaken = false
+if ta.change(time("W")) != 0
+    drawTaken := false
+if not na(drawPrice)
+    drawTaken := drawTaken or (weeklyDraw == 1 ? high >= drawPrice : low <= drawPrice)
+
+// ================== LANGKAH 2 — DAILY BIAS =================================
+// Dibaca di daily close untuk hari berikutnya.
+//   C2  : sweep PDH/PDL lalu close kembali ke dalam
+//   C3  : sweep gagal close kembali, lalu hari berikutnya close melewatinya
+//   PD  : close di atas PDH / di bawah PDL
+//   Inside: close di dalam range kemarin -> PAUSE, bukan bias
+bool sweptHigh = dHigh > pdh
+bool sweptLow  = dLow  < pdl
+bool closeIn   = dClose <= pdh and dClose >= pdl
+
+bool dailyC2Bear = sweptHigh and closeIn      // sapu atas, balik ke dalam -> bearish
+bool dailyC2Bull = sweptLow  and closeIn      // sapu bawah, balik ke dalam -> bullish
+bool dailyPdBull = dClose > pdh
+bool dailyPdBear = dClose < pdl
+bool dailyInside = not sweptHigh and not sweptLow and closeIn
+
+int rawDailyBias = dailyC2Bull or dailyPdBull ? 1 : dailyC2Bear or dailyPdBear ? -1 : 0
+
+// 2.2 — closure hanya dihitung kalau MENGARAH ke weekly draw
+bool inLineWithDraw = weeklyDraw != 0 and rawDailyBias == weeklyDraw and not drawTaken
+// Kalau draw sudah tersentuh, SOP bilang ikuti daily closure satu per satu
+bool dailyOnlyMode  = drawTaken and rawDailyBias != 0
+
+int dailyBias = inLineWithDraw or dailyOnlyMode ? rawDailyBias : 0
+
+// ⚠️ SIMPLIFIKASI: langkah 2.3 "Can you trust it?" belum diimplementasikan penuh.
+//    SOP membedakan reversal di daily key level (dipercaya) dari trend closes
+//    (confidence rendah). Di v0.1 keduanya diperlakukan sama.
+
+// =================== DETEKSI SWING & FVG ===================================
+ph = ta.pivothigh(high, swingLen, swingLen)
+pl = ta.pivotlow(low,  swingLen, swingLen)
+var float lastSwingHigh = na
+var float lastSwingLow  = na
+if not na(ph)
+    lastSwingHigh := ph
+if not na(pl)
+    lastSwingLow := pl
+
+// 4H FVG dari data 4H yang sudah close
+bool fvgUp   = h4l > h4h[2]
+bool fvgDown = h4h < h4l[2]
+float fvgUpTop = h4l, fvgUpBot = h4h[2]
+float fvgDnTop = h4l[2], fvgDnBot = h4h
+
+// Key level: swing yang belum tersentuh, atau 4H FVG
+f_atKeyLevel(int dir) =>
+    bool hit = false
+    if dir == 1
+        hit := (not na(lastSwingLow) and low <= lastSwingLow)
+        if useFvgLevel and fvgUp
+            hit := hit or (low <= fvgUpTop and low >= fvgUpBot)
+    else if dir == -1
+        hit := (not na(lastSwingHigh) and high >= lastSwingHigh)
+        if useFvgLevel and fvgDown
+            hit := hit or (high >= fvgDnBot and high <= fvgDnTop)
+    hit
+
+// ================== LANGKAH 3 — 4H CONFIRMATION ============================
+// C2 closure : 4H menyapu candle sebelumnya masuk ke key level, lalu close balik
+// C3 closure : candle berikutnya close melewati OPEN candle yang mencapai key level
+var int  h4ClosureType = 0        // 0 = belum, 2 = C2, 3 = C3
+var int  h4Dir         = 0
+var bool dayAbandoned  = false
+var float c2Extreme    = na
+
+if newTradingDay
+    h4ClosureType := 0
+    h4Dir := 0
+    dayAbandoned := false
+    c2Extreme := na
+
+bool h4New = ta.change(time("240")) != 0
+
+if h4New and inClosureWindow and h4ClosureType == 0 and dailyBias != 0
+    bool sweep = dailyBias == 1 ? (h4l < h4l[1]) : (h4h > h4h[1])
+    bool backIn = dailyBias == 1 ? (h4c > h4l[1]) : (h4c < h4h[1])
+    if sweep and backIn and f_atKeyLevel(dailyBias)
+        h4ClosureType := 2
+        h4Dir := dailyBias
+        c2Extreme := dailyBias == 1 ? h4l : h4h
+    else if sweep and not backIn
+        // sweep gagal close balik -> cek C3 di candle berikutnya
+        bool c3 := dailyBias == 1 ? (h4c > h4o[1]) : (h4c < h4o[1])
+        if c3 and f_atKeyLevel(dailyBias)
+            h4ClosureType := 3
+            h4Dir := dailyBias
+            c2Extreme := dailyBias == 1 ? math.min(h4l, h4l[1]) : math.max(h4h, h4h[1])
+
+if pastAbandon and h4ClosureType == 0
+    dayAbandoned := true
+
+// Entry window: C2 closure -> C3 & C4 ; C3 closure -> C4 & C5
+int windowStart = h4ClosureType == 2 ? 2 : h4ClosureType == 3 ? 3 : na
+bool inEntryWindow = h4ClosureType != 0 and h4Index >= windowStart and h4Index <= windowStart + 1
+
+// ================= LANGKAH 4 & 5 — CISD / IC-CISD ==========================
+// Telusuri mundur dari bar sekarang, cari run candle berwarna 'runDir'.
+// Mode "terakhir"  : berhenti di candle pertama yang cocok (paling dekat extreme)
+// Mode "pertama"   : terus mundur selama warnanya sama, ambil yang paling awal
+f_cisdLevel(int runDir, bool stopAtFirstMatch) =>
+    float lvl = na
+    bool  found = false
+    bool  done = false
+    for i = 1 to maxCisdScan
+        if not done
+            int att = close[i] > open[i] ? 1 : close[i] < open[i] ? -1 : 0
+            if att != 0
+                if not found
+                    if att == runDir
+                        found := true
+                        lvl := open[i]
+                        if stopAtFirstMatch
+                            done := true
+                else
+                    if att != runDir
+                        done := true
+                    else
+                        lvl := open[i]
+    lvl
+
+bool useLastOfRun = cisdAnchor == "Candle terakhir dari run (checklist resmi)"
+
+// CISD mengkonfirmasi 4H closure: run yang ditelusuri BERLAWANAN arah trade
+float cisdLvl = h4Dir != 0 ? f_cisdLevel(-h4Dir, useLastOfRun) : na
+var bool cisdDone = false
+if newTradingDay
+    cisdDone := false
+if not na(cisdLvl) and not cisdDone and h4ClosureType != 0
+    cisdDone := h4Dir == 1 ? close > cisdLvl : close < cisdLvl
+
+// IC-CISD: aturan sama, dicari di dalam entry window, setelah CISD utama
+float icLvl = (cisdDone and inEntryWindow) ? f_cisdLevel(-h4Dir, useLastOfRun) : na
+bool icConfirm = not na(icLvl) and (h4Dir == 1 ? close > icLvl : close < icLvl)
+
+// ===================== LANGKAH 6 — EKSEKUSI ================================
+float stopPrice = switch stopMode
+    "C2 extreme"  => c2Extreme
+    "Level CISD"  => cisdLvl
+    => h4Dir == 1 ? lastSwingLow : lastSwingHigh      // protected swing
+
+bool canEnter = icConfirm and not dayAbandoned and strategy.position_size == 0
+     and not na(stopPrice) and h4Dir != 0
+
+float entryPrice = entryMode == "Close candle konfirmasi (checklist resmi)" ? close : open[0]
+
+if canEnter
+    float dist = math.abs(entryPrice - stopPrice)
+    if dist > 0
+        float tp = h4Dir == 1 ? entryPrice + dist * rTarget : entryPrice - dist * rTarget
+        if h4Dir == 1
+            strategy.entry("L", strategy.long)
+            strategy.exit("L-x", "L", stop = stopPrice, limit = tp)
+        else
+            strategy.entry("S", strategy.short)
+            strategy.exit("S-x", "S", stop = stopPrice, limit = tp)
+
+// ============================ TAMPILAN =====================================
+plot(showLevels and not na(cisdLvl) ? cisdLvl : na, "CISD", color.new(color.blue, 0), 1, plot.style_linebr)
+plot(showLevels and not na(drawPrice) ? drawPrice : na, "Weekly Draw", color.new(color.orange, 0), 1, plot.style_linebr)
+plot(showLevels and not na(stopPrice) ? stopPrice : na, "Stop", color.new(color.red, 40), 1, plot.style_linebr)
+
+if showTable and barstate.islast
+    var table t = table.new(position.top_right, 2, 7, border_width = 1)
+    table.cell(t, 0, 0, "Weekly draw",  text_size = size.small)
+    table.cell(t, 1, 0, weeklyDraw == 1 ? "PWH" : weeklyDraw == -1 ? "PWL" : "—", text_size = size.small)
+    table.cell(t, 0, 1, "Draw taken",   text_size = size.small)
+    table.cell(t, 1, 1, drawTaken ? "ya" : "belum", text_size = size.small)
+    table.cell(t, 0, 2, "Daily bias",   text_size = size.small)
+    table.cell(t, 1, 2, dailyBias == 1 ? "bullish" : dailyBias == -1 ? "bearish" : "—", text_size = size.small)
+    table.cell(t, 0, 3, "4H closure",   text_size = size.small)
+    table.cell(t, 1, 3, h4ClosureType == 0 ? "—" : "C" + str.tostring(h4ClosureType), text_size = size.small)
+    table.cell(t, 0, 4, "4H candle ke", text_size = size.small)
+    table.cell(t, 1, 4, str.tostring(h4Index + 1) + " / 6", text_size = size.small)
+    table.cell(t, 0, 5, "15m CISD",     text_size = size.small)
+    table.cell(t, 1, 5, cisdDone ? "confirm" : "menunggu", text_size = size.small)
+    table.cell(t, 0, 6, "Status",       text_size = size.small)
+    table.cell(t, 1, 6, dayAbandoned ? "ABANDON DAY" : inEntryWindow ? "entry window" : "—", text_size = size.small)
+
+// =============================================================================
+// YANG BELUM DIIMPLEMENTASIKAN (sengaja, bukan kelupaan):
+//
+//  1. Langkah 2.3 "Can you trust it?" — pembedaan reversal di daily key level
+//     vs trend closes. SOP memberi confidence berbeda; di sini disamakan.
+//  2. Flip check saat draw sudah tersentuh — disederhanakan jadi dailyOnlyMode.
+//  3. SMT / PSP — filter opsional, butuh aset korelasi. Belum ada.
+//  4. T-Spot sebagai zona entry — model indikator memakainya; checklist resmi
+//     tidak menyebutnya di alur entry. Perlu diklarifikasi.
+//  5. Definisi "untapped" pada swing — saat ini swing terakhir saja.
+//  6. Aturan IC-CISD "early in the candle is most powerful" (dari TTrades):
+//     filter waktu dalam candle belum ada.
+//
+// LANGKAH BERIKUTNYA:
+//  a. Kompilasi di Pine Editor, bereskan error sintaks.
+//  b. Pasang berdampingan dengan indikator Entry Tracker asli di chart 15m.
+//  c. Bandingkan candle per candle: apakah sinyalnya jatuh di tempat yang sama?
+//  d. Kalau tidak sama, ubah tiga input pertentangan di atas sampai cocok.
+//  e. Baru setelah cocok, hasil Strategy Tester bermakna.
+// =============================================================================
